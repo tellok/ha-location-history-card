@@ -1,5 +1,17 @@
 # ha-location-history-card
 
+## 1.5.0
+
+### Minor Changes
+
+- 8dd47a9: Add GPX 1.1 as a track export format alongside CSV and Google Earth (KML).
+- bff6b44: Show percentage progress as location history batches load. Dim dates in the range picker when no GPS records are available for the card's tracked entities, while keeping those dates selectable.
+
+### Patch Changes
+
+- e9e57c3: Hide map zoom controls in exported PNG images.
+- 0756a81: Show each entity's trip distance for the selected playback range in map screenshots, with an option to hide it.
+
 ## 1.4.0
 
 ### Minor Changes
