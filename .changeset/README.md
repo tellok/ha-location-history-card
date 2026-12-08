@@ -20,11 +20,15 @@ a source update, they need a fresh native PR event so GitHub can apply that
 approval policy. On a managed version PR, `[skip prettier]` in the head
 commit message skips only the formatting check for that commit.
 
-Merging the managed PR into `main` runs HACS and hassfest before publishing
-`v<version>` with `location_history_card.zip`. To recover the same release,
-run **Release integration** from `main` with the original version PR number
-and merge SHA. If a published ZIP has different bytes, the workflow stops and
-preserves it.
+**Release integration** runs after a push to `main`. It uses changes to
+`.changeset/release.json` to find the exact merge of the managed version PR.
+Pushes without a version-record change skip the release. A verified version
+runs HACS and hassfest before publishing `v<version>` with
+`location_history_card.zip`.
+
+To recover the same release, run **Release integration** from `main` with
+the original version PR number and merge SHA. If a published ZIP has
+different bytes, the workflow stops and preserves it.
 
 The GitHub release and version PR actions are pinned to
 `tellok/actions` main at `9df224593aad286a012adc6760fa7de7cb175e22`,
