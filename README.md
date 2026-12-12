@@ -85,9 +85,13 @@ excluded_people:
   - person.example
 movement_threshold: 50
 show_trails: true
+show_distance: true
+distance_unit: auto
 ```
 
 `movement_threshold` is the minimum displacement in metres used to identify movement periods on the timeline. The map draws consecutive distinct positions with straight lines.
+
+Each visible entity's name shows its distance travelled within the playback range: the sum of the segments between consecutive GPS samples between the orange handles, the same figure as in map screenshots. It updates as you move the handles or change the dates. On narrow cards the distance wraps under the name. Set `show_distance: false` to hide it. `distance_unit` is `auto` (Home Assistant's unit system: kilometres, or miles for imperial), `km` or `mi`. Short distances use metres or feet. The same unit is used in map screenshots.
 
 ## Apple Find location archive
 
