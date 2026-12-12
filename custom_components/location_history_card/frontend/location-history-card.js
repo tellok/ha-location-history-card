@@ -40,6 +40,10 @@ const copy = {
     saveMap: "Save map as PNG", exportTracks: "Export selected tracks",
     hideNames: "Hide names", hideAvatars: "Hide avatars", anonymousFiles: "Hide entity IDs in filenames",
     hideDistance: "Hide trip distance",
+    distanceUnit: "Distance unit", distanceAuto: "Automatic (Home Assistant units)",
+    kilometers: "Kilometres", miles: "Miles", showDistance: "Show distance travelled",
+    distanceUnitError: "distance_unit must be auto, km or mi.",
+    distanceTravelled: (distance) => `Distance travelled in the playback range: ${distance}`,
     trackNumber: (number) => `Track ${number}`,
     format: "Format", cancel: "Cancel", save: "Save PNG", download: "Download",
     screenshotError: "Could not save the map image. Wait for the map to load and try again.",
@@ -67,6 +71,10 @@ const copy = {
     saveMap: "保存地图为 PNG", exportTracks: "导出选中时段的轨迹",
     hideNames: "隐藏姓名", hideAvatars: "隐藏头像", anonymousFiles: "隐藏文件名中的实体 ID",
     hideDistance: "隐藏行程距离",
+    distanceUnit: "距离单位", distanceAuto: "自动（Home Assistant 单位）",
+    kilometers: "公里", miles: "英里", showDistance: "显示行驶距离",
+    distanceUnitError: "distance_unit 必须为 auto、km 或 mi。",
+    distanceTravelled: (distance) => `播放范围内的行驶距离：${distance}`,
     trackNumber: (number) => `轨迹 ${number}`,
     format: "格式", cancel: "取消", save: "保存 PNG", download: "下载",
     screenshotError: "无法保存地图图片。请等待地图加载后重试。",
@@ -195,6 +203,12 @@ template.innerHTML = `
     .entity-color { flex: 0 0 8px; height: 8px; border-radius: 50%; background: var(--entity-color); }
     .movement-row[data-hidden] .entity-color { background: transparent; box-shadow: inset 0 0 0 1px var(--entity-color); }
     .entity-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* Name and distance share a line when they fit; otherwise the distance wraps under the name. */
+    .entity-text { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; min-width: 0; }
+    .entity-text .entity-name { flex: 1 0 auto; max-width: 100%; }
+    .entity-distance { flex: 0 0 auto; color: var(--secondary-text-color); white-space: nowrap;
+      font-size: var(--ha-font-size-xs, 12px); font-variant-numeric: tabular-nums; }
+    .entity-distance:empty { display: none; }
     .trails { white-space: nowrap; }
     @media (max-width: 620px) {
       .toolbar { gap: 5px 9px; }
@@ -812,6 +826,34 @@ function tripDistance(day, start, end) {
     meters += distanceMeters(day[index - 1].point, day[index].point);
   }
   return meters;
+}
+
+const distanceUnits = ["auto", "km", "mi"];
+
+// "km" or "mi": the card's distance_unit, or Home Assistant's length unit for "auto".
+function lengthUnit(unit, hass) {
+  if (unit === "km" || unit === "mi") return unit;
+  return hass?.config?.unit_system?.length === "mi" ? "mi" : "km";
+}
+
+const distanceFormats = new Map();
+function distanceFormat(language, unit, digits) {
+  const key = `${language}|${unit}|${digits}`;
+  if (!distanceFormats.has(key)) {
+    distanceFormats.set(key, new Intl.NumberFormat(language, { style: "unit", unit, maximumFractionDigits: digits }));
+  }
+  return distanceFormats.get(key);
+}
+
+// Short distances in metres or feet, longer ones in kilometres or miles.
+function formatDistance(meters, unit, language) {
+  if (unit === "mi") {
+    const miles = meters / 1609.344;
+    return miles < 0.1 ? distanceFormat(language, "foot", 0).format(meters / 0.3048)
+      : distanceFormat(language, "mile", 2).format(miles);
+  }
+  return meters < 1000 ? distanceFormat(language, "meter", 0).format(meters)
+    : distanceFormat(language, "kilometer", 2).format(meters / 1000);
 }
 
 function movementIntervals(samples, threshold) {
@@ -1473,6 +1515,7 @@ class LocationHistoryCard extends HTMLElement {
   #stopWatchingMap;
   #mapViewAdjusted = false;
   #frame;
+  #distances = new Map();
   #request = 0;
   #historyRefresh;
   #loadingProgress = 0;
@@ -1653,7 +1696,13 @@ class LocationHistoryCard extends HTMLElement {
     if (!Number.isFinite(movementThreshold) || movementThreshold <= 0) {
       throw new Error(this.#text.thresholdError);
     }
-    this.#config = { ...config, entities: [...new Set(entities.map(entityId))], movementThreshold };
+    const distanceUnit = config.distance_unit ?? "auto";
+    if (!distanceUnits.includes(distanceUnit)) throw new Error(this.#text.distanceUnitError);
+    this.#config = {
+      ...config, entities: [...new Set(entities.map(entityId))], movementThreshold, distanceUnit,
+      showDistance: config.show_distance !== false,
+    };
+    this.#distances.clear();
     this.#nodes.trails.checked = config.show_trails !== false;
     this.#updateLabels();
     const { entitiesChanged } = this.#syncEntities();
@@ -2112,19 +2161,13 @@ class LocationHistoryCard extends HTMLElement {
       const name = `location-history-map_${filenameTime(this.#clock, Math.floor(this.#cursor))}.png`;
       const map = this.#map;
       const blob = await readMapFrame(map, () => {
-        const meters = !hideDistance && new Intl.NumberFormat(this.#language, {
-          style: "unit", unit: "meter", maximumFractionDigits: 0,
-        });
-        const kilometers = !hideDistance && new Intl.NumberFormat(this.#language, {
-          style: "unit", unit: "kilometer", maximumFractionDigits: 2,
-        });
+        const unit = lengthUnit(this.#config.distanceUnit, this.#hass);
         const legend = (this.#frame ?? []).filter(({ marker, trail }) => marker || trail?.length > 1)
           .map(({ id, day, fitStart, fitEnd }, index) => {
             const picture = !hideAvatars && this.#markerPicture(id);
             let distance;
             if (!hideDistance) {
-              const total = tripDistance(day, fitStart, fitEnd);
-              distance = total < 1000 ? meters.format(total) : kilometers.format(total / 1000);
+              distance = formatDistance(tripDistance(day, fitStart, fitEnd), unit, this.#language);
             }
             return {
               id, name: hideNames ? this.#text.trackNumber(index + 1) : this.#name(id), color: this.#color(id),
@@ -2259,6 +2302,32 @@ class LocationHistoryCard extends HTMLElement {
     window.dispatchEvent(new CustomEvent(visibilityEvent, { detail: { key, value, source: this } }));
   }
 
+  // Each visible entity's distance travelled within the playback range, beside its name
+  // (show_distance; distance_unit). Recalculated only when the range or its samples change.
+  #renderDistances(entries) {
+    const unit = lengthUnit(this.#config?.distanceUnit, this.#hass);
+    const byId = new Map(entries.map((entry) => [entry.id, entry]));
+    for (const row of this.#nodes.movement.children) {
+      const label = row.querySelector(".entity-distance");
+      if (!label) continue;
+      const entry = this.#config?.showDistance ? byId.get(row.dataset.entity) : undefined;
+      let text = "";
+      if (entry && entry.fitEnd > entry.fitStart) {
+        const key = [entry.fitStart, entry.fitEnd, entry.day.length, entry.day.at(-1)?.second, unit, this.#language].join("|");
+        let cached = this.#distances.get(entry.id);
+        if (cached?.key !== key) {
+          cached = { key, text: formatDistance(tripDistance(entry.day, entry.fitStart, entry.fitEnd), unit, this.#language) };
+          this.#distances.set(entry.id, cached);
+        }
+        text = cached.text;
+      }
+      if (label.textContent !== text) {
+        label.textContent = text;
+        label.title = text ? this.#text.distanceTravelled(text) : "";
+      }
+    }
+  }
+
   #renderEntities() {
     if (!this.#config) return;
     const container = this.#nodes.movement;
@@ -2281,12 +2350,17 @@ class LocationHistoryCard extends HTMLElement {
         color.setAttribute("aria-hidden", "true");
         const name = document.createElement("span");
         name.className = "entity-name";
+        const distance = document.createElement("span");
+        distance.className = "entity-distance";
         const warning = document.createElement("ha-icon");
         warning.className = "tracker-warning";
         warning.setAttribute("icon", "mdi:alert-outline");
         warning.setAttribute("aria-hidden", "true");
         warning.hidden = true;
-        button.append(eye, color, name, warning);
+        const text = document.createElement("span");
+        text.className = "entity-text";
+        text.append(name, distance);
+        button.append(eye, color, text, warning);
         button.addEventListener("click", () => this.#toggleVisibility(id));
         const track = document.createElement("div");
         track.className = "movement-track";
@@ -2297,7 +2371,8 @@ class LocationHistoryCard extends HTMLElement {
     }
     for (const row of container.children) {
       const button = row.firstElementChild;
-      const [eye, , nameLabel, warning] = button.children;
+      const [eye, , text, warning] = button.children;
+      const nameLabel = text.firstElementChild;
       const id = row.dataset.entity;
       const name = this.#name(id);
       if (nameLabel.textContent !== name) {
@@ -2314,6 +2389,7 @@ class LocationHistoryCard extends HTMLElement {
       button.setAttribute("aria-label", `${this.#text.visibility} · ${name}`);
       button.setAttribute("aria-pressed", String(visible));
     }
+    this.#renderDistances(this.#frame ?? []);
   }
 
   #renderMovement() {
@@ -2637,6 +2713,7 @@ class LocationHistoryCard extends HTMLElement {
     }
     nodes.fit.disabled = !entries.some(({ fitStart, fitEnd }) => fitEnd > fitStart);
     this.#frame = entries;
+    this.#renderDistances(entries);
     if (followPositions || this.#animation !== undefined || cursor !== this.#cursor) {
       this.#keepMarkersInView(entries, { fromTimeline });
     }
@@ -2797,12 +2874,17 @@ class LocationHistoryCard extends HTMLElement {
   }
 }
 
-const editorSchema = [
+const editorSchema = (text) => [
   { name: "people", selector: { entity: { multiple: true, filter: [{ domain: "person" }] } } },
   { name: "trackers", selector: { entity: { multiple: true, filter: [{ domain: "device_tracker" }] } } },
   { name: "title", selector: { text: {} } },
   { name: "movement_threshold", selector: { number: { mode: "box", min: 0.1, step: 0.1 } } },
   { name: "show_trails", selector: { boolean: {} } },
+  { name: "show_distance", selector: { boolean: {} } },
+  { name: "distance_unit", selector: { select: { mode: "dropdown", options: [
+    { value: "auto", label: text.distanceAuto }, { value: "km", label: text.kilometers },
+    { value: "mi", label: text.miles },
+  ] } } },
 ];
 
 class LocationHistoryCardEditor extends HTMLElement {
@@ -2829,13 +2911,15 @@ class LocationHistoryCardEditor extends HTMLElement {
     this.#description = root.querySelector("p");
     this.#form = root.querySelector("ha-form");
     this.#warning = root.querySelector("ha-alert");
-    this.#form.schema = editorSchema;
+    this.#form.schema = editorSchema(this.#text);
     this.#form.computeLabel = ({ name }) => ({
       people: this.#text.people,
       trackers: this.#text.trackers,
       title: this.#text.title,
       movement_threshold: this.#text.threshold,
       show_trails: this.#text.trails,
+      show_distance: this.#text.showDistance,
+      distance_unit: this.#text.distanceUnit,
     })[name];
     this.#form.addEventListener("value-changed", this.#formChanged);
   }
@@ -2843,7 +2927,9 @@ class LocationHistoryCardEditor extends HTMLElement {
   set hass(hass) {
     const hadStates = Boolean(this.#hass?.states);
     this.#hass = hass;
-    this.#text = hass.language?.toLowerCase().startsWith("zh") ? copy.zh : copy.en;
+    const text = hass.language?.toLowerCase().startsWith("zh") ? copy.zh : copy.en;
+    if (text !== this.#text || !this.#form.schema) this.#form.schema = editorSchema(text);
+    this.#text = text;
     this.#description.textContent = this.#text.peopleAuto;
     this.#form.hass = hass;
     if (!hadStates && hass.states) this.#updateForm();
@@ -2866,6 +2952,8 @@ class LocationHistoryCardEditor extends HTMLElement {
       title: config.title,
       movement_threshold: config.movement_threshold ?? defaultMovementThreshold,
       show_trails: config.show_trails !== false,
+      show_distance: config.show_distance !== false,
+      distance_unit: config.distance_unit ?? "auto",
     };
   }
 
@@ -2903,6 +2991,10 @@ class LocationHistoryCardEditor extends HTMLElement {
     }
     if (value.show_trails === false) config.show_trails = false;
     else delete config.show_trails;
+    if (value.show_distance === false) config.show_distance = false;
+    else delete config.show_distance;
+    if (distanceUnits.includes(value.distance_unit) && value.distance_unit !== "auto") config.distance_unit = value.distance_unit;
+    else delete config.distance_unit;
     this.#config = config;
     this.#updateWarning();
     this.dispatchEvent(new CustomEvent("config-changed", {
