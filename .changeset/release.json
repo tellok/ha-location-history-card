@@ -1,16 +1,14 @@
 {
   "unit": "ha-location-history-card",
-  "base": "386902a4a574b0122ea56904778c0478ca071a03",
-  "old": "1.4.0",
-  "new": "1.5.0",
+  "base": "2d50e9c526022161496ea4def69e21f0b0cb6274",
+  "old": "1.5.0",
+  "new": "1.6.0",
   "bump": "minor",
-  "tag": "v1.5.0",
+  "tag": "v1.6.0",
   "asset": "location_history_card.zip",
   "changesets": {
-    ".changeset/gpx-track-export.md": "3c417acd5f14e09247e01f15e8ed91760e6df80a",
-    ".changeset/one-line-date-range.md": "5585c5c3ad6ddb769c79179504f3d81cc7028b45",
-    ".changeset/quiet-map-export.md": "ea6e485d64bc311b2d86f2cb6d247be233536cc3",
-    ".changeset/show-location-history-progress.md": "333a0cadf81b8f8f1072a49f3ef3b57547df53a9",
-    ".changeset/show-screenshot-trip-distance.md": "ee83b742c8217d25ea8fca54e973ce1aeacad671"
+    ".changeset/phone-toolbar-one-row.md": "2c826e882630483a9ed4b7e1041e46f5c24d7c99",
+    ".changeset/show-distance-travelled.md": "5fbf6fecb4922573ac65079d0762bae370c89884",
+    ".changeset/show-zones.md": "581dc6adc97fc2d5926845302329e315f58c9840"
   }
 }

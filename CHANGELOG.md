@@ -1,5 +1,16 @@
 # ha-location-history-card
 
+## 1.6.0
+
+### Minor Changes
+
+- 3c4e3fb: Show each entity's distance travelled within the playback range next to its name, with `show_distance` to hide it and `distance_unit` (`auto`, `km` or `mi`) for the unit, also used in map screenshots.
+- 4b255ca: Show Home Assistant zones on the map and each entity's time in a zone on the timeline, labelled with the zone's icon and name; `show_zones` hides them.
+
+### Patch Changes
+
+- 2760e4c: Keep the date range on one line and every toolbar action on one row on phones.
+
 ## 1.5.0
 
 ### Minor Changes
